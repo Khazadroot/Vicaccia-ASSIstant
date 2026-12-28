@@ -24,7 +24,7 @@ def build_repository() -> EnigmaRepository:
 
 def main() -> None:
     st.set_page_config(
-        page_title="Vicaccia Assistant",
+        page_title="Vicaccia ASSIstant",
         layout="wide",
     )
 
@@ -38,7 +38,7 @@ def main() -> None:
     key_resolver = make_key_resolver(session_keys, use_env=use_env_keys)
     session_router = LLMRouter(active_providers, key_resolver=key_resolver)
 
-    st.title("Vicaccia Assistant")
+    st.title("Vicaccia ASSIstant")
     sidebar_state = render_sidebar(
         repo,
         knowledge_path=KNOWLEDGE_PATH,
