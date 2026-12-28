@@ -5,7 +5,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from src.config import PROVIDER_CHAIN, get_api_key
+from collections.abc import Callable, Sequence
+from src.models import ProviderConfig
 from src.context.knowledge import append_knowledge_note, list_section_titles
 from src.storage.enigma_repo import EnigmaRepository
 
@@ -63,7 +64,13 @@ def _render_quick_knowledge_saver(knowledge_path: Path) -> None:
                     st.rerun()
 
 
-def render_sidebar(repo: EnigmaRepository, *, knowledge_path: Path) -> SidebarState:
+def render_sidebar(
+    repo: EnigmaRepository,
+    *,
+    knowledge_path: Path,
+    providers: Sequence[ProviderConfig],
+    key_resolver: Callable[[str], str],
+) -> SidebarState:
     with st.sidebar:
         st.header("Enigmi")
 
@@ -116,13 +123,17 @@ def render_sidebar(repo: EnigmaRepository, *, knowledge_path: Path) -> SidebarSt
             help="Sposta Groq e Gemini Flash-Lite in cima quando non alleghi un'immagine.",
         )
 
-        active_keys = sorted(
-            {p.env_key for p in PROVIDER_CHAIN if get_api_key(p.env_key)}
-        )
-        if active_keys:
-            st.caption("Chiavi rilevate: " + ", ".join(active_keys))
+        ready_providers = [
+            p
+            for p in providers
+            if p.enabled and (not p.requires_api_key or bool(key_resolver(p.key_slot).strip()))
+        ]
+        if ready_providers:
+            preview = ", ".join(p.name for p in ready_providers[:3])
+            suffix = "…" if len(ready_providers) > 3 else ""
+            st.caption(f"Modelli pronti ({len(ready_providers)}): {preview}{suffix}")
         else:
-            st.warning("Nessuna chiave API rilevata nel file `.env`.")
+            st.warning("Nessun modello pronto. Configura le chiavi nel tab **API e Modelli**.")
 
         if selected_id:
             with st.expander("Elimina enigma attivo"):

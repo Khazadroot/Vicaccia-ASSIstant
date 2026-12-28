@@ -49,14 +49,22 @@ class LLMRouter:
         skipped: list[ProviderAttempt] = []
 
         for provider in candidates:
-            api_key = self._key_resolver(provider.env_key).strip()
-            if not api_key:
-                skipped.append(ProviderAttempt(provider.name, f"chiave {provider.env_key} mancante"))
+            if not provider.enabled:
+                skipped.append(ProviderAttempt(provider.name, "disabilitato"))
+                continue
+
+            raw_key = self._key_resolver(provider.key_slot).strip()
+            if provider.requires_api_key and not raw_key:
+                skipped.append(
+                    ProviderAttempt(provider.name, f"chiave {provider.key_slot} mancante")
+                )
                 continue
 
             if has_image and not provider.supports_vision:
                 skipped.append(ProviderAttempt(provider.name, "non supporta immagini"))
                 continue
+
+            api_key = raw_key if raw_key else "local-no-key"
 
             try:
                 content = self._caller(provider, api_key, messages)
