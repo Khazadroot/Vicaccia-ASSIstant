@@ -18,19 +18,15 @@ from src.ui.tab_geo import render_geo_tab
 from src.ui.tab_providers import ensure_provider_state, render_providers_tab
 
 
-@st.cache_resource
-def build_repository() -> EnigmaRepository:
-    """Repository condiviso (solo storage su disco, nessuna chiave utente)."""
-    return EnigmaRepository(ENIGMI_DIR)
-
-
 def main() -> None:
     st.set_page_config(
         page_title="Vicaccia ASSIstant",
         layout="wide",
     )
 
-    repo = build_repository()
+    if "enigma_repository" not in st.session_state:
+        st.session_state["enigma_repository"] = EnigmaRepository(ENIGMI_DIR)
+    repo = st.session_state["enigma_repository"]
     ensure_provider_state(PROVIDERS_CONFIG_PATH, PROVIDER_CHAIN)
 
     active_providers = st.session_state["providers"]

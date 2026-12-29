@@ -1,5 +1,6 @@
 from openai import (
     APIConnectionError,
+    APIError,
     APIStatusError,
     APITimeoutError,
     OpenAI,
@@ -33,6 +34,8 @@ def call_openai_compatible(
         raise ProviderCallError("errore di connessione") from exc
     except APIStatusError as exc:
         raise ProviderCallError(f"errore HTTP {exc.status_code}") from exc
+    except APIError as exc:
+        raise ProviderCallError(f"errore API: {exc}") from exc
 
     if not response.choices:
         raise ProviderCallError("risposta senza choices")

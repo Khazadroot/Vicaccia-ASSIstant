@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import html
+import http.client
 import ipaddress
 import json
 import os
 import re
 import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -49,10 +51,12 @@ def _is_public_ip(ip_str: str) -> bool:
     )
 
 
-def _assert_public_url(url: str) -> None:
+def _assert_public_url(url: str) -> tuple[str, str, int, str]:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError("URL non consentito: solo http/https.")
+    if parsed.username or parsed.password:
+        raise ValueError("URL non consentito: credenziali utente vietate.")
     host = parsed.hostname
     if not host:
         raise ValueError("URL privo di hostname valido.")
@@ -63,10 +67,14 @@ def _assert_public_url(url: str) -> None:
         raise ValueError(f"Impossibile risolvere l'host `{host}`: {exc}") from exc
     if not infos:
         raise ValueError(f"Nessun indirizzo IP risolto per `{host}`.")
+    public_ip: str | None = None
     for info in infos:
         addr = info[4][0]
         if not _is_public_ip(addr):
             raise ValueError(f"Accesso bloccato a indirizzo non pubblico ({addr}).")
+        public_ip = public_ip or addr
+    assert public_ip is not None
+    return parsed.scheme, host, port, public_ip
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -329,30 +337,67 @@ def osm_lookup(query: str, *, max_results: int = 5) -> str:
 def fetch_page_text(url: str, *, max_chars: int = 2600) -> str:
     clean_url = url.strip()
     try:
-        _assert_public_url(clean_url)
+        scheme, host, port, public_ip = _assert_public_url(clean_url)
     except ValueError as exc:
         return f"URL rifiutato: {exc}"
 
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
-    req = urllib.request.Request(
-        clean_url,
-        headers={
-            "User-Agent": _user_agent(),
-            "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
-            "Accept-Language": "it-IT,it;q=0.9,en;q=0.6",
-        },
-        method="GET",
-    )
     try:
-        with opener.open(req, timeout=12.0) as resp:
-            ctype = str(resp.headers.get("Content-Type", "")).lower()
+        current_url = clean_url
+        for _redirect_count in range(4):
+            scheme, host, port, public_ip = _assert_public_url(current_url)
+            parsed = urllib.parse.urlparse(current_url)
+            target = parsed.path or "/"
+            if parsed.query:
+                target += f"?{parsed.query}"
+
+            host_header = host if port in (80, 443) else f"{host}:{port}"
+            headers = {
+                "User-Agent": _user_agent(),
+                "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
+                "Accept-Language": "it-IT,it;q=0.9,en;q=0.6",
+                "Host": host_header,
+            }
+
+            if scheme == "https":
+                context = ssl.create_default_context()
+                conn = http.client.HTTPSConnection(
+                    public_ip,
+                    port=port,
+                    timeout=12.0,
+                    context=context,
+                    server_hostname=host,
+                )
+            else:
+                conn = http.client.HTTPConnection(public_ip, port=port, timeout=12.0)
+
+            conn.request("GET", target, headers=headers)
+            resp = conn.getresponse()
+            status = resp.status
+            ctype = str(resp.getheader("Content-Type", "")).lower()
+
+            if status in (301, 302, 303, 307, 308):
+                location = resp.getheader("Location")
+                conn.close()
+                if not location:
+                    return f"Impossibile leggere `{clean_url}`: redirect senza destinazione."
+                current_url = urllib.parse.urljoin(current_url, location)
+                continue
+
+            if status >= 400:
+                conn.close()
+                return f"Impossibile leggere `{clean_url}`: HTTP {status}."
             if ctype and not any(tok in ctype for tok in ("text/", "html", "xml", "json")):
+                conn.close()
                 return f"Contenuto non testuale saltato (`{ctype}`)."
             raw = resp.read(_MAX_FETCH_BYTES)
+            conn.close()
             charset_match = re.search(r"charset=([\w\-]+)", ctype)
             encoding = charset_match.group(1) if charset_match else "utf-8"
             decoded = raw.decode(encoding, errors="replace")
-    except Exception as exc:
+            break
+        else:
+            return f"Impossibile leggere `{clean_url}`: troppi redirect."
+    except (http.client.HTTPException, ssl.SSLError, OSError) as exc:
         return f"Impossibile leggere `{clean_url}`: {exc}"
 
     parser = _HTMLTextExtractor()

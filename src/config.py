@@ -16,6 +16,16 @@ load_dotenv(BASE_DIR / ".env")
 
 PROVIDER_CHAIN: tuple[ProviderConfig, ...] = (
     ProviderConfig(
+        provider_id="gemini-3-5-flash-lite",
+        name="Gemini 3.5 Flash-Lite (quota gratuita)",
+        env_key="GEMINI_API_KEY",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        model="gemini-3.5-flash-lite",
+        supports_vision=True,
+        is_fast=True,
+        timeout=25.0,
+    ),
+    ProviderConfig(
         provider_id="gemini-4-hydrogen",
         name="Gemini 4 Hydrogen",
         env_key="GEMINI_API_KEY",
@@ -34,16 +44,6 @@ PROVIDER_CHAIN: tuple[ProviderConfig, ...] = (
         supports_vision=True,
         is_fast=False,
         timeout=35.0,
-    ),
-    ProviderConfig(
-        provider_id="gemini-3-5-flash-lite",
-        name="Gemini 3.5 Flash-Lite",
-        env_key="GEMINI_API_KEY",
-        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-        model="gemini-3.5-flash-lite",
-        supports_vision=True,
-        is_fast=True,
-        timeout=25.0,
     ),
     ProviderConfig(
         provider_id="openrouter-free",

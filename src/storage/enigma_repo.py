@@ -6,8 +6,11 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+
+from PIL import Image, UnidentifiedImageError
 
 VALID_ROLES = frozenset({"user", "assistant"})
 ALLOWED_IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
@@ -257,6 +260,14 @@ class EnigmaRepository:
         il percorso relativo da assegnare a `enigma.image_path`.
         """
         safe_id = _validate_enigma_id(enigma_id)
+        if not data:
+            raise ValueError("Il file immagine è vuoto.")
+        try:
+            with Image.open(BytesIO(data)) as image:
+                image.verify()
+        except (UnidentifiedImageError, OSError, ValueError) as exc:
+            raise ValueError("Il file non contiene un'immagine valida.") from exc
+
         suffix = Path(original_filename).suffix.lower()
         if suffix not in ALLOWED_IMAGE_SUFFIXES:
             suffix = ".png"

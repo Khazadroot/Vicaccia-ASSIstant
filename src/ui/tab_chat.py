@@ -91,11 +91,15 @@ def render_chat_tab(
                 digest = hashlib.sha256(raw_bytes).hexdigest()
                 last_digest_key = f"last_img_digest_{enigma.enigma_id}"
                 if st.session_state.get(last_digest_key) != digest:
-                    enigma.image_path = repo.save_image(enigma.enigma_id, uploaded.name, raw_bytes)
-                    enigma.image_transcription = ""
-                    repo.save(enigma)
-                    st.session_state[last_digest_key] = digest
-                    st.rerun()
+                    try:
+                        enigma.image_path = repo.save_image(enigma.enigma_id, uploaded.name, raw_bytes)
+                    except ValueError as exc:
+                        st.error(str(exc))
+                    else:
+                        enigma.image_transcription = ""
+                        repo.save(enigma)
+                        st.session_state[last_digest_key] = digest
+                        st.rerun()
 
             if img_path is not None:
                 st.image(str(img_path), caption=img_path.name)
@@ -118,6 +122,8 @@ def render_chat_tab(
                             st.rerun()
                         except AllProvidersFailedError as exc:
                             st.error(str(exc))
+                        except (OSError, ValueError) as exc:
+                            st.error(f"Impossibile elaborare l'immagine allegata: {exc}")
             else:
                 st.caption("Nessuna immagine allegata a questo enigma.")
 

@@ -46,6 +46,18 @@ _ANTI_BIAS_HEADER = (
     "è perfettamente valido concludere che il luogo non sia in questo file.]\n\n"
 )
 
+_WEB_ERROR_PREFIXES = (
+    "Errore ",
+    "URL rifiutato:",
+    "Contenuto non testuale saltato",
+)
+
+
+def _is_failed_tool_result(tool_name: str, result_text: str) -> bool:
+    if tool_name not in ("web_search", "wiki_lookup", "osm_lookup", "fetch_page_text"):
+        return False
+    return result_text.strip().startswith(_WEB_ERROR_PREFIXES)
+
 
 def search_markdown_knowledge(
     knowledge_path: Path | None,
@@ -409,8 +421,9 @@ def run_vicaccia_agent(
                     )
                 else:
                     result_text = registry.execute(tool_name, tool_args)
-                trace.append(AgentTraceItem(step, tool_name, tool_args, result_text, ok=True))
-                obs_lines.append(f"[{tool_name}]\n{result_text}")
+                tool_ok = not _is_failed_tool_result(tool_name, result_text)
+                trace.append(AgentTraceItem(step, tool_name, tool_args, result_text, ok=tool_ok))
+                obs_lines.append(f"[{tool_name}] {'OK' if tool_ok else 'NON RIUSCITO'}\n{result_text}")
             except Exception as exc:
                 err_msg = f"Errore: {exc}"
                 trace.append(AgentTraceItem(step, tool_name, tool_args, err_msg, ok=False))
