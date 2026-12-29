@@ -1,5 +1,10 @@
 import streamlit as st
-
+from src.ui.theme import (
+    inject_vicaccia_theme,
+    render_ace_section_header,
+    render_hero_banner,
+    render_sidebar_brand,
+)
 from src.config import (
     CUSTOM_CIPHERS_PATH,
     ENIGMI_DIR,
@@ -23,6 +28,7 @@ def main() -> None:
         page_title="Vicaccia ASSIstant",
         layout="wide",
     )
+    inject_vicaccia_theme()
 
     if "enigma_repository" not in st.session_state:
         st.session_state["enigma_repository"] = EnigmaRepository(ENIGMI_DIR)
@@ -37,7 +43,7 @@ def main() -> None:
     session_router = LLMRouter(active_providers, key_resolver=key_resolver)
     cipher_registry = CipherRegistry(CUSTOM_CIPHERS_PATH)
 
-    st.title("Vicaccia ASSIstant")
+    render_hero_banner()
     sidebar_state = render_sidebar(
         repo,
         knowledge_path=KNOWLEDGE_PATH,
@@ -50,6 +56,7 @@ def main() -> None:
     )
 
     with tab_chat:
+        render_ace_section_header("spade", "Chat IA & Indagine", "Agente multi-step, visione forense e ricerca web")
         render_chat_tab(
         router=session_router,
         repo=repo,
@@ -61,15 +68,18 @@ def main() -> None:
     )
 
     with tab_ciphers:
+        render_ace_section_header("denari", "Laboratorio Cifrari", "Decrittazione deterministica in Python (anche offline)")
         render_ciphers_tab(
             router=session_router,
             registry=cipher_registry,
         )
 
     with tab_geo:
+        render_ace_section_header("bastoni", "Coordinate e Mappa", "Territorio di Vico Equense, frazioni e Monti Lattari")
         render_geo_tab()
 
     with tab_providers:
+        render_ace_section_header("coppe", "API e Modelli", "Catena BYOK multi-provider e fallback")
         render_providers_tab(
             config_path=PROVIDERS_CONFIG_PATH,
             default_chain=PROVIDER_CHAIN,

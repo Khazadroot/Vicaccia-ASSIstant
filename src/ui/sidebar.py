@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+from src.ui.theme import render_sidebar_brand
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,6 +72,7 @@ def render_sidebar(
     key_resolver: Callable[[str], str],
 ) -> SidebarState:
     with st.sidebar:
+        render_sidebar_brand()
         st.header("Enigmi")
 
         summaries = repo.list_summaries()
