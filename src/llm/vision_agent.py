@@ -246,6 +246,9 @@ def run_vision_pipeline(
     send_grid: bool = True,
     send_quadrants: bool = False,
     strict_anti_bias: bool = True,
+    enable_web: bool = True,
+    force_web_check: bool = True,
+    tavily_api_key: str = "",
 ) -> VisionAgentResult:
     # Fase 1: visione completamente cieca (zero accesso a conoscenza_locale.md)
     blind_report, vision_trace, vision_meta = _run_blind_vision_phase(
@@ -282,6 +285,9 @@ def run_vision_pipeline(
         knowledge_path=knowledge_path,
         max_steps=max_agent_steps,
         strict_anti_bias=strict_anti_bias,
+        enable_web=enable_web,
+        force_web_check=force_web_check,
+        tavily_api_key=tavily_api_key,
     )
 
     return VisionAgentResult(

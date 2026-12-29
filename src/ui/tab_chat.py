@@ -29,6 +29,7 @@ def render_chat_tab(
     enigma_id: str | None,
     fast_mode: bool,
     registry: CipherRegistry | None = None,
+    tavily_api_key: str = "",
 ) -> None:
     if not enigma_id:
         st.info("Crea un nuovo enigma nella barra laterale per iniziare.")
@@ -173,8 +174,8 @@ def render_chat_tab(
             max_steps = st.number_input(
                 "Max passaggi",
                 min_value=2,
-                max_value=10,
-                value=6,
+                max_value=12,
+                value=8,
                 step=1,
                 key="chat_max_steps",
             )
@@ -198,6 +199,21 @@ def render_chat_tab(
                 step=1,
                 key="chat_max_vision_steps",
                 help="0 = singola lettura cieca (più economica); 2–4 = l'IA può zoomare e filtrare.",
+            )
+        c_w1, c_w2 = st.columns([1.6, 1.4])
+        with c_w1:
+            enable_web = st.toggle(
+                "Ricerca web reale (ddgs/Tavily + Wikipedia + OSM)",
+                value=True,
+                key="chat_enable_web",
+            )
+        with c_w2:
+            force_web = st.toggle(
+                "Obbliga almeno 1 verifica online",
+                value=True,
+                key="chat_force_web",
+                disabled=not enable_web,
+                help="Impedisce all'IA di rispondere solo a memoria senza cercare indizi sul web.",
             )
 
         with st.expander("Opzioni forensi immagine (per enigmi visivi difficili)"):
@@ -302,6 +318,9 @@ def render_chat_tab(
                             send_grid=send_grid,
                             send_quadrants=send_quadrants,
                             strict_anti_bias=anti_bias,
+                            enable_web=enable_web,
+                            force_web_check=force_web,
+                            tavily_api_key=tavily_api_key,
                         )
                         response = v_res.reasoning_meta
                         answer_text = v_res.answer
@@ -322,6 +341,9 @@ def render_chat_tab(
                             knowledge_path=knowledge_path,
                             max_steps=int(max_steps),
                             strict_anti_bias=anti_bias,
+                            enable_web=enable_web,
+                            force_web_check=force_web,
+                            tavily_api_key=tavily_api_key,
                         )
                         response = agent_result.response_meta
                         answer_text = agent_result.answer

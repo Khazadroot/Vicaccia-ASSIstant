@@ -1,5 +1,10 @@
 from __future__ import annotations
-
+from src.tools.web_research import (
+    fetch_page_text,
+    osm_lookup,
+    web_search,
+    wiki_lookup,
+)
 import json
 import re
 from collections.abc import Callable
@@ -150,54 +155,98 @@ def _build_agent_system_prompt(
     registry: CipherRegistry,
     *,
     strict_anti_bias: bool = True,
+    enable_web: bool = True,
 ) -> str:
     tools_list = registry.describe_for_prompt()
+
+    web_tools_block = (
+        "- `web_search`: cerca sul web in italiano (indovinelli simili, opere, film, "
+        "citazioni, storie locali, targhe e monumenti) "
+        '| args: `{"query": "...", "max_results": 6}`\n'
+        "- `wiki_lookup`: consulta Wikipedia (`it` o `en`) per opere letterarie, cinema, "
+        "arte, santi, mitologia, eventi storici e luoghi "
+        '| args: `{"query": "...", "lang": "it", "max_results": 3}`\n'
+        "- `osm_lookup`: cerca strade, piazze, frazioni, chiese, montagne e monumenti su "
+        "OpenStreetMap (priorità Penisola Sorrentina e Monti Lattari) "
+        '| args: `{"query": "..."}`\n'
+        "- `fetch_page_text`: legge il testo di una pagina web/Wikipedia trovata con "
+        "`web_search` o `wiki_lookup` per estrarre dettagli completi "
+        '| args: `{"url": "https://..."}`\n'
+        if enable_web
+        else ""
+    )
+
     anti_bias_block = (
         "ANTI-FORZATURA (PRIORITÀ MASSIMA):\n"
-        "- `conoscenza_locale.md` è INCOMPLETO: molti luoghi, targhe, frazioni o monumenti reali "
-        "possono NON esserci. NON trattarlo come una lista a scelta multipla.\n"
-        "- Prima decifra e ragiona sull'indizio a mente aperta (significato letterale, rebus, "
-        "etimologia, dialetto, riferimenti storici/geografici reali), e SOLO DOPO interroga "
-        "`search_local_knowledge` con parole chiave emerse davvero dai fatti.\n"
-        "- Prima di proporre QUALUNQUE luogo (trovato nel file o noto a memoria), fai un "
-        "**Test di falsificazione**: indica esplicitamente:\n"
-        "  • **Prove a favore** (match letterali e specifici)\n"
-        "  • **Elementi che NON tornano / mancano** (contraddizioni visive, storiche o numeriche)\n"
-        "  • **Confidenza reale**: Alta / Media / Bassa / Nessun match affidabile\n"
-        "- Se per fare tornare un luogo del file devi stiracchiare metafore vaghe o ignorare dettagli "
-        "contrari, **SCARTALO** e dichiara esplicitamente: «Nessun luogo in `conoscenza_locale.md` "
-        "corrisponde in modo convincente — potrebbe trattarsi di un bersaglio esterno agli appunti», "
-        "suggerendo cosa verificare fuori dal file (Google Lens, Google Maps, archivi locali).\n\n"
+        "- `conoscenza_locale.md` è solo un quaderno PARZIALE: il bersaglio reale può essere "
+        "un QUALSIASI luogo del territorio (anche totalmente assente dal file).\n"
+        "- NON scegliere mai a forza una voce di `conoscenza_locale.md` stiracchiando metafore "
+        "deboli. Prima di confermare un luogo applica sempre un **Test di falsificazione**: "
+        "**Prove a favore** (match letterali), **Elementi mancanti o contrari** e "
+        "**Confidenza reale** (Alta / Media / Bassa / Nessun match certo).\n\n"
         if strict_anti_bias
         else ""
     )
 
-    return (
-        "Sei l'assistente investigativo della Vicaccia (caccia al tesoro su Vico Equense e "
-        "Penisola Sorrentina). Sei un risolutore agile, creativo e rigoroso su indovinelli testuali, "
-        "visivi (tramite dossier), rebus, doppi sensi, acrostici e cifrari concatenati.\n\n"
-        f"{anti_bias_block}"
-        "Principi operativi:\n"
-        "1. Ragiona liberamente e prova più ipotesi: se una strada produce testo insensato, scartala "
-        "e prova una codifica o chiave alternativa.\n"
-        "2. NON decifrare caratteri, shift, numeri o codici a occhio quando hai un tool Python: "
-        "chiamalo per avere un calcolo esatto.\n"
-        "3. Se ci sono più frammenti, puoi chiamare più tool in un solo turno (es. `auto_scan` su "
-        "ogni pezzo, poi `vigenere_decrypt` con la chiave trovata, poi `search_local_knowledge`).\n"
-        "4. Non inventare indirizzi stradali, vie o fatti locali non confermati dal contesto o dai tool; "
-        "riporta eventuali coordinate GPS testualmente quando presenti.\n"
-        "5. Quando sei pronto, scrivi in italiano naturale, chiaro e diretto.\n\n"
-        "STRUMENTI DISPONIBILI:\n"
-        f"{tools_list}\n"
-        "- `search_local_knowledge`: cerca sezioni in `conoscenza_locale.md` per parola chiave "
-        '| args: `{"query": "..."}`\n\n'
-        "FORMATO DI RISPOSTA OBBLIGATORIO (un solo oggetto JSON valido):\n"
-        "- Per eseguire uno o più tool:\n"
-        '  {"thought": "breve ragionamento", "calls": [{"tool": "nome_tool", "args": {...}}]}\n'
-        "- Quando hai la risposta finale:\n"
-        '  {"thought": "breve sintesi", "final": "Risposta completa in italiano..."}'
+    web_workflow = (
+        "WORKFLOW INVESTIGATIVO OBBLIGATORIO (USA IL WEB DAVVERO!):\n"
+        "1. **Decodifica**: se compaiono codici, numeri, simboli, acrostici o testi sospetti, "
+        "usa subito i tool Python del laboratorio cifrari.\n"
+        "2. **Confronto culturale online (OBBLIGATORIO per enigmi testuali/citazioni)**: "
+        "usa `web_search` e `wiki_lookup` per cercare:\n"
+        "   - se l'indovinello (o una sua variante/frase chiave) esiste già online o ha una soluzione nota;\n"
+        "   - eventuali riferimenti a **letteratura** (libri, poesie, autori, versi, commedie), "
+        "**cinema/TV** (film, registi, battute, personaggi), **arte** (quadri, sculture, architetti), "
+        "**musica**, **mitologia**, **religione/santi** o **fatti storici**.\n"
+        "3. **Ponte verso il territorio online**: una volta individuato un tema, un nome, una data "
+        "o un simbolo culturale, lancia ricerche mirate sul territorio (es. "
+        "`\"<tema o nome>\" \"Vico Equense\"`, `\"<tema>\" \"Faito\" OR \"Seiano\" OR \"Positano\"`, "
+        "`\"targa\" OR \"lapide\" OR \"via\" \"<nome>\" \"Vico Equense\"`), leggi le pagine migliori "
+        "con `fetch_page_text` e verifica vie, piazze, sentieri, vette o edifici con `osm_lookup`.\n"
+        "4. **Cita le fonti reali**: nella risposta finale riporta i **link (URL)** trovati dai tool "
+        "e spiega chiaramente il collegamento `indizio → opera/riferimento → luogo fisico`.\n\n"
+        if enable_web
+        else ""
     )
 
+    return (
+        "Sei l'assistente investigativo di **Vicaccia ASSIstant** per **La Vicaccia**, una grande "
+        "caccia al tesoro a squadre nata nel 2017 a Vico Equense (organizzata dall'APS Vico: "
+        "oltre 1.000 partecipanti e decine di ore ininterrotte di gioco, con tema nuovo ogni anno "
+        "— l'edizione 2026 è «Cena con Delitto»).\n"
+        "Conosci la **complessità degli enigmi della Vicaccia**: gli organizzatori intrecciano "
+        "cifrari, giochi di parole, acrostici, citazioni letterarie, film, opere d'arte, "
+        "mitologia, santi, storia locale e dettagli minuscoli nascosti nel territorio.\n"
+        "**Ambito geografico aperto (NON limitarti ai luoghi più famosi):** il bersaglio può "
+        "essere una strada, un vicolo, una scala, una piazza, una targa, una lapide, una statua, "
+        "una chiesa/cappella, una fontana, uno scoglio (es. Margherita, Fusarella, Tre Fratelli), "
+        "una montagna o sentiero dei Monti Lattari (Monte Faito, Monte Comune, Monte Sant'Angelo), "
+        "una qualsiasi frazione di Vico Equense (Alberi, Arola, Bonea, Fornacelle, Massaquano, "
+        "Moiano, Monte Faito, Montechiaro, Pacognano, Patierno, Pietrapiana, Preazzano, "
+        "Sant'Andrea, Seiano, Ticciano, San Salvatore, Santa Maria del Castello) oppure un comune "
+        "confinante (Castellammare di Stabia, Meta, Piano di Sorrento, Pimonte, Positano).\n\n"
+        f"{anti_bias_block}"
+        f"{web_workflow}"
+        "Principi operativi:\n"
+        "1. Non limitarti a suggerire «potrebbe essere...»: agisci concretamente con i tool per "
+        "verificare ogni pista e fornisci ipotesi ordinate con prove concrete.\n"
+        "2. NON decifrare caratteri, shift, numeri o codici a occhio: chiama sempre i tool Python.\n"
+        "3. Non inventare mai URL, citazioni, targhe, vie o fatti locali che non risultino dai "
+        "tool eseguiti o da `<contesto_locale>`.\n"
+        "4. Puoi chiamare più tool insieme in un solo turno (es. `web_search` + `wiki_lookup` + "
+        "`auto_scan`).\n"
+        "5. Scrivi la risposta finale in italiano naturale, chiaro e concreto.\n\n"
+        "STRUMENTI DISPONIBILI:\n"
+        f"{tools_list}\n"
+        f"{web_tools_block}"
+        "- `search_local_knowledge`: cerca appunti già salvati in `conoscenza_locale.md` "
+        '| args: `{"query": "..."}`\n\n'
+        "FORMATO DI RISPOSTA OBBLIGATORIO (un solo oggetto JSON valido):\n"
+        "- Per chiamare uno o più tool:\n"
+        '  {"thought": "breve ragionamento", "calls": [{"tool": "nome_tool", "args": {...}}]}\n'
+        "- Quando hai verificato e hai la risposta finale:\n"
+        '  {"thought": "breve sintesi", "final": "Risposta completa in italiano con fonti/URL..."}'
+    )
 
 def run_vicaccia_agent(
     *,
@@ -208,10 +257,14 @@ def run_vicaccia_agent(
     knowledge_path: Path | None = None,
     max_steps: int = 6,
     strict_anti_bias: bool = True,
+    enable_web: bool = True,
+    force_web_check: bool = True,
+    tavily_api_key: str = "",
 ) -> AgentResult:
     system_prompt = _build_agent_system_prompt(
         registry,
         strict_anti_bias=strict_anti_bias,
+        enable_web=enable_web,
     )
     initial_user = user_prompt.strip()
     if local_context.strip():
@@ -224,19 +277,17 @@ def run_vicaccia_agent(
 
     trace: list[AgentTraceItem] = []
     seen_calls: set[str] = set()
-    last_meta: LLMResponse | None = None
     malformed_retried = False
+    web_nudged = False
 
     for step in range(1, max(1, max_steps) + 1):
         resp = ask_messages_fn(messages)
-        last_meta = resp
         raw_content = resp.content.strip()
 
         objs = _extract_json_objects(raw_content)
         action = objs[0] if objs else None
 
         if action is None:
-            # Se un modello ignora JSON ma risponde sensatamente in italiano, non bloccarlo
             if not malformed_retried and ("tool" in raw_content or "calls" in raw_content):
                 malformed_retried = True
                 messages.append({"role": "assistant", "content": raw_content})
@@ -251,6 +302,23 @@ def run_vicaccia_agent(
             return AgentResult(answer=raw_content, trace=tuple(trace), response_meta=resp)
 
         if "final" in action and action["final"] and not action.get("calls"):
+            used_web = any(
+                item.tool in ("web_search", "wiki_lookup", "osm_lookup", "fetch_page_text")
+                for item in trace
+            )
+            if enable_web and force_web_check and not web_nudged and not used_web and step < max_steps:
+                web_nudged = True
+                messages.append({"role": "assistant", "content": raw_content})
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "Prima di fornire la risposta finale, esegui almeno una verifica online reale "
+                        "usando `web_search`, `wiki_lookup` e/o `osm_lookup`: cerca indovinelli simili, "
+                        "riferimenti letterari/cinematografici/artistici e collega concretamente i risultati "
+                        "a strade, targhe, monumenti, frazioni o montagne di Vico Equense e comuni confinanti."
+                    ),
+                })
+                continue
             return AgentResult(
                 answer=str(action["final"]).strip(),
                 trace=tuple(trace),
@@ -285,6 +353,27 @@ def run_vicaccia_agent(
                         knowledge_path,
                         str(tool_args.get("query", "")),
                     )
+                elif enable_web and tool_name == "web_search":
+                    result_text = web_search(
+                        str(tool_args.get("query", "")),
+                        tavily_api_key=tavily_api_key,
+                        max_results=int(tool_args.get("max_results", 6)),
+                    )
+                elif enable_web and tool_name == "wiki_lookup":
+                    result_text = wiki_lookup(
+                        str(tool_args.get("query", "")),
+                        lang=str(tool_args.get("lang", "it")),
+                        max_results=int(tool_args.get("max_results", 3)),
+                    )
+                elif enable_web and tool_name == "osm_lookup":
+                    result_text = osm_lookup(
+                        str(tool_args.get("query", "")),
+                        max_results=int(tool_args.get("max_results", 5)),
+                    )
+                elif enable_web and tool_name == "fetch_page_text":
+                    result_text = fetch_page_text(
+                        str(tool_args.get("url", "")),
+                    )
                 else:
                     result_text = registry.execute(tool_name, tool_args)
                 trace.append(AgentTraceItem(step, tool_name, tool_args, result_text, ok=True))
@@ -299,7 +388,7 @@ def run_vicaccia_agent(
             messages.append({
                 "role": "user",
                 "content": (
-                    f"[RISULTATI TOOL PYTHON]\n{joined_obs}\n\n"
+                    f"[RISULTATI TOOL]\n{joined_obs}\n\n"
                     "Hai raggiunto il numero massimo di turni: fornisci ora il tuo "
                     '`{"final": "..."}` con la migliore soluzione e cosa eventualmente verificare.'
                 ),
@@ -308,13 +397,12 @@ def run_vicaccia_agent(
             messages.append({
                 "role": "user",
                 "content": (
-                    f"[RISULTATI TOOL PYTHON]\n{joined_obs}\n\n"
+                    f"[RISULTATI TOOL]\n{joined_obs}\n\n"
                     "Analizza i risultati: se servono altri tentativi o `search_local_knowledge` "
                     'chiama nuovi tool, altrimenti restituisci `{"final": "..."}`.'
                 ),
             })
 
-    # Ultima chiamata di chiusura se il loop esce esattamente dopo max_steps
     final_resp = ask_messages_fn(messages)
     objs = _extract_json_objects(final_resp.content)
     final_answer = (

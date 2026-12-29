@@ -55,13 +55,14 @@ def main() -> None:
 
     with tab_chat:
         render_chat_tab(
-            router=session_router,
-            repo=repo,
-            knowledge_path=KNOWLEDGE_PATH,
-            enigma_id=sidebar_state.enigma_id,
-            fast_mode=sidebar_state.fast_mode,
-            registry=cipher_registry,
-        )
+        router=session_router,
+        repo=repo,
+        knowledge_path=KNOWLEDGE_PATH,
+        enigma_id=sidebar_state.enigma_id,
+        fast_mode=sidebar_state.fast_mode,
+        registry=cipher_registry,
+        tavily_api_key=key_resolver("TAVILY_API_KEY"),
+    )
 
     with tab_ciphers:
         render_ciphers_tab(
