@@ -304,6 +304,7 @@ def run_vicaccia_agent(
         if "final" in action and action["final"] and not action.get("calls"):
             used_web = any(
                 item.tool in ("web_search", "wiki_lookup", "osm_lookup", "fetch_page_text")
+                and item.ok
                 for item in trace
             )
             if enable_web and force_web_check and not web_nudged and not used_web and step < max_steps:
@@ -337,9 +338,27 @@ def run_vicaccia_agent(
             if not isinstance(call, dict) or not call.get("tool"):
                 continue
             tool_name = str(call["tool"]).strip()
-            tool_args = call.get("args") if isinstance(call.get("args"), dict) else {}
-            sig = f"{tool_name}:{json.dumps(tool_args, sort_keys=True, ensure_ascii=False)}"
 
+            raw_args = call.get("args")
+            if not isinstance(raw_args, dict):
+                raw_args = (
+                    call.get("parameters")
+                    if isinstance(call.get("parameters"), dict)
+                    else call.get("arguments")
+                    if isinstance(call.get("arguments"), dict)
+                    else {}
+                )
+
+            # Se il modello ha messo "query", "url", "text", ecc. fuori da "args", recuperali
+            if not raw_args:
+                raw_args = {
+                    k: v
+                    for k, v in call.items()
+                    if k not in ("tool", "thought", "args", "parameters", "arguments")
+                }
+
+            tool_args = dict(raw_args)
+            sig = f"{tool_name}:{json.dumps(tool_args, sort_keys=True, ensure_ascii=False)}"
             if sig in seen_calls:
                 msg = "Già eseguito in un turno precedente con gli stessi argomenti. Cambia ipotesi o dai la risposta `final`."
                 trace.append(AgentTraceItem(step, tool_name, tool_args, msg, ok=False))
@@ -348,6 +367,20 @@ def run_vicaccia_agent(
             seen_calls.add(sig)
 
             try:
+                if tool_name in ("web_search", "wiki_lookup", "osm_lookup", "search_local_knowledge"):
+                    q = str(tool_args.get("query", "")).strip()
+                    if not q:
+                        raise ValueError(
+                            f"Parametro `query` mancante per `{tool_name}`. "
+                            f'Devi passare {{"tool": "{tool_name}", "args": {{"query": "testo da cercare"}}}}.'
+                        )
+                if tool_name == "fetch_page_text":
+                    url = str(tool_args.get("url", "")).strip()
+                    if not url:
+                        raise ValueError(
+                            'Parametro `url` mancante per `fetch_page_text`. '
+                            'Devi passare {"tool": "fetch_page_text", "args": {"url": "https://..."}}.'
+                        )
                 if tool_name == "search_local_knowledge":
                     result_text = search_markdown_knowledge(
                         knowledge_path,
