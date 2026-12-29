@@ -208,5 +208,7 @@ def make_key_resolver(
         if use_env:
             return get_api_key(clean_slot)
         return ""
+    
 
     return resolve
+CUSTOM_CIPHERS_PATH = DATA_DIR / "custom_ciphers.json"

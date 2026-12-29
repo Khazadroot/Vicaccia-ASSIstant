@@ -1,8 +1,13 @@
 from __future__ import annotations
-
+from src.llm.vision_agent import VisionInspectionItem, run_vision_pipeline
+from src.tools.image_forensics import (
+    TRANSFORM_LABELS,
+    VALID_TRANSFORMS,
+)
 import hashlib
 from pathlib import Path
-
+from src.llm.agent import AgentTraceItem, run_vicaccia_agent
+from src.tools.cipher_registry import CipherRegistry
 import streamlit as st
 from src.tools.image_meta import extract_image_metadata
 from src.context.knowledge import list_section_titles, select_relevant_context
@@ -23,6 +28,7 @@ def render_chat_tab(
     knowledge_path: Path,
     enigma_id: str | None,
     fast_mode: bool,
+    registry: CipherRegistry | None = None,
 ) -> None:
     if not enigma_id:
         st.info("Crea un nuovo enigma nella barra laterale per iniziare.")
@@ -77,8 +83,8 @@ def render_chat_tab(
                 key=f"uploader_{enigma.enigma_id}",
             )
             if img_path is not None:
-             with st.expander("Metadati immagine (EXIF / chunk di testo / GPS)"):
-                _render_image_metadata(img_path)
+                with st.expander("Metadati immagine (EXIF / chunk di testo / GPS)"):
+                    _render_image_metadata(img_path)
             if uploaded is not None:
                 raw_bytes = uploaded.getvalue()
                 digest = hashlib.sha256(raw_bytes).hexdigest()
@@ -156,8 +162,101 @@ def render_chat_tab(
                 value=bool(img_path and not enigma.image_transcription),
                 disabled=img_path is None,
             )
+        c_ag1, c_ag2 = st.columns([3, 1])
+        with c_ag1:
+            use_agent = st.toggle(
+                "Agente autonomo (usa cifrari e cerca in conoscenza_locale.md)",
+                value=True,
+                key="chat_use_agent",
+            )
+        with c_ag2:
+            max_steps = st.number_input(
+                "Max passaggi",
+                min_value=2,
+                max_value=10,
+                value=6,
+                step=1,
+                key="chat_max_steps",
+            )
+        c_bias, c_vis = st.columns([2.2, 1.0])
+        with c_bias:
+            anti_bias = st.toggle(
+                "Modalità anti-forzatura (non iniettare subito conoscenza_locale.md)",
+                value=True,
+                key="chat_anti_bias",
+                help=(
+                    "Con questa opzione attiva l'IA analizza prima l'enigma/foto alla cieca "
+                    "e interroga conoscenza_locale.md solo dopo aver trovato indizi concreti."
+                ),
+            )
+        with c_vis:
+            max_vision_steps = st.number_input(
+                "Max zoom/filtri AI",
+                min_value=0,
+                max_value=4,
+                value=2,
+                step=1,
+                key="chat_max_vision_steps",
+                help="0 = singola lettura cieca (più economica); 2–4 = l'IA può zoomare e filtrare.",
+            )
+
+        with st.expander("Opzioni forensi immagine (per enigmi visivi difficili)"):
+            col_f1, col_f2, col_f3 = st.columns([1.6, 1.0, 1.0])
+            with col_f1:
+                initial_transform = st.selectbox(
+                    "Pre-filtro iniziale",
+                    options=list(VALID_TRANSFORMS),
+                    format_func=lambda k: TRANSFORM_LABELS[k],
+                    index=0,
+                    key="chat_img_transform",
+                )
+            with col_f2:
+                send_grid = st.checkbox(
+                    "Griglia coordinate AI",
+                    value=True,
+                    key="chat_img_grid",
+                )
+            with col_f3:
+                send_quadrants = st.checkbox(
+                    "Invia subito 4 quadranti",
+                    value=False,
+                    key="chat_img_quads",
+                    help="Utile su foto molto dense o scritte minuscole (consuma più token Vision).",
+                )
         with col_btn:
             send = st.form_submit_button("Invia")
+
+    vision_trace_store: dict[str, dict[str, object]] = st.session_state.setdefault(
+        "vision_traces", {}
+    )
+    trace_key = enigma_id or "__default__"
+    last_vis = vision_trace_store.get(trace_key)
+    if last_vis:
+        with st.expander("Dossier visivo cieco e ritagli ispezionati (Fase 1)"):
+            st.markdown(str(last_vis.get("blind_report", "")))
+            inspections: list[VisionInspectionItem] = list(last_vis.get("trace", []))
+            for item in inspections:
+                if item.ok and item.image_bytes:
+                    st.image(
+                        item.image_bytes,
+                        caption=f"Step {item.step} · {item.label} ({item.op} / {item.transform})",
+                        width=420,
+                    )
+                else:
+                    st.warning(f"Step {item.step} · {item.label}: {item.note}")
+
+    trace_store: dict[str, list[AgentTraceItem]] = st.session_state.setdefault(
+        "agent_traces", {}
+    )
+
+    last_trace = trace_store.get(trace_key, [])
+    if last_trace:
+        with st.expander(f"Passaggi e tool usati dall'IA ({len(last_trace)})"):
+            for item in last_trace:
+                stato = "OK" if item.ok else "AVVISO"
+                st.markdown(f"**Step {item.step} · `{item.tool}`** ({stato})")
+                st.caption(f"Args: `{item.args}`")
+                st.code(item.output)
 
     if send:
         cleaned_q = question.strip()
@@ -180,20 +279,72 @@ def render_chat_tab(
 
             with st.spinner("Interrogo la catena di modelli..."):
                 try:
-                    response = router.ask(
-                        cleaned_q,
-                        system_prompt=system_prompt,
-                        history=enigma.to_llm_history(max_messages=6),
-                        image_path=selected_img,
-                        fast_mode=fast_mode,
-                    )
+                    effective_local_ctx = "" if anti_bias else local_context
+
+                    if use_agent and registry is not None and selected_img is not None:
+                        v_res = run_vision_pipeline(
+                            ask_vision_fn=lambda msgs: router.ask_messages(
+                                msgs,
+                                fast_mode=False,
+                            ),
+                            ask_reasoning_fn=lambda msgs: router.ask_messages(
+                                msgs,
+                                fast_mode=fast_mode,
+                            ),
+                            registry=registry,
+                            image_bytes=selected_img.read_bytes(),
+                            user_prompt=cleaned_q,
+                            knowledge_path=knowledge_path,
+                            local_context=effective_local_ctx,
+                            max_vision_steps=int(max_vision_steps),
+                            max_agent_steps=int(max_steps),
+                            initial_transform=initial_transform,
+                            send_grid=send_grid,
+                            send_quadrants=send_quadrants,
+                            strict_anti_bias=anti_bias,
+                        )
+                        response = v_res.reasoning_meta
+                        answer_text = v_res.answer
+                        trace_store[trace_key] = list(v_res.cipher_trace)
+                        vision_trace_store[trace_key] = {
+                            "blind_report": v_res.blind_report,
+                            "trace": list(v_res.vision_trace),
+                        }
+                    elif use_agent and registry is not None:
+                        agent_result = run_vicaccia_agent(
+                            ask_messages_fn=lambda msgs: router.ask_messages(
+                                msgs,
+                                fast_mode=fast_mode,
+                            ),
+                            registry=registry,
+                            user_prompt=cleaned_q,
+                            local_context=effective_local_ctx,
+                            knowledge_path=knowledge_path,
+                            max_steps=int(max_steps),
+                            strict_anti_bias=anti_bias,
+                        )
+                        response = agent_result.response_meta
+                        answer_text = agent_result.answer
+                        trace_store[trace_key] = list(agent_result.trace)
+                        vision_trace_store.pop(trace_key, None)
+                    else:
+                        response = router.ask(
+                            cleaned_q,
+                            system_prompt=system_prompt,
+                            history=enigma.to_llm_history(max_messages=6),
+                            image_path=selected_img,
+                            fast_mode=fast_mode,
+                        )
+                        answer_text = response.content
+                        trace_store.pop(trace_key, None)
+                        vision_trace_store.pop(trace_key, None)
                 except AllProvidersFailedError as exc:
                     st.error(str(exc))
                 else:
                     enigma.add_message("user", cleaned_q)
                     enigma.add_message(
                         "assistant",
-                        response.content,
+                        answer_text,
                         provider=response.provider_name,
                         model=response.model,
                     )
@@ -208,6 +359,7 @@ def render_chat_tab(
                         )
                     st.session_state[version_key] = input_version + 1
                     st.rerun()
+                    
 
     # Paracadute copia-incolla verso chat web gratuite con ricerca online live
     with st.expander("Esporta prompt per chat web gratuita (ricerca live)"):

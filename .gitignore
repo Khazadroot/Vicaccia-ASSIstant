@@ -3,3 +3,8 @@
 __pycache__/
 enigmi/
 data/providers.json
+.streamlit/secrets.toml
+data/enigmi/
+.DS_Store
+Thumbs.db
+.vscode/

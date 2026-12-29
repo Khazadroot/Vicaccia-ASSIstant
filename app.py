@@ -1,6 +1,7 @@
 import streamlit as st
 
 from src.config import (
+    CUSTOM_CIPHERS_PATH,
     ENIGMI_DIR,
     KNOWLEDGE_PATH,
     PROVIDER_CHAIN,
@@ -9,6 +10,7 @@ from src.config import (
 )
 from src.llm.router import LLMRouter
 from src.storage.enigma_repo import EnigmaRepository
+from src.tools.cipher_registry import CipherRegistry
 from src.ui.sidebar import render_sidebar
 from src.ui.tab_chat import render_chat_tab
 from src.ui.tab_ciphers import render_ciphers_tab
@@ -37,6 +39,7 @@ def main() -> None:
 
     key_resolver = make_key_resolver(session_keys, use_env=use_env_keys)
     session_router = LLMRouter(active_providers, key_resolver=key_resolver)
+    cipher_registry = CipherRegistry(CUSTOM_CIPHERS_PATH)
 
     st.title("Vicaccia ASSIstant")
     sidebar_state = render_sidebar(
@@ -57,10 +60,14 @@ def main() -> None:
             knowledge_path=KNOWLEDGE_PATH,
             enigma_id=sidebar_state.enigma_id,
             fast_mode=sidebar_state.fast_mode,
+            registry=cipher_registry,
         )
 
     with tab_ciphers:
-        render_ciphers_tab()
+        render_ciphers_tab(
+            router=session_router,
+            registry=cipher_registry,
+        )
 
     with tab_geo:
         render_geo_tab()

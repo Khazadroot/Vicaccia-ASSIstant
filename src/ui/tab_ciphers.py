@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
-
+from src.llm.router import LLMRouter
+from src.tools.cipher_registry import CipherRegistry
+from src.ui.tab_custom_ciphers import render_dynamic_ciphers_section
 import streamlit as st
 
 from src.tools.ciphers import (
@@ -22,12 +24,17 @@ from src.tools.text_analysis import (
 )
 
 
-def render_ciphers_tab() -> None:
+def render_ciphers_tab(
+    *,
+    router: LLMRouter | None = None,
+    registry: CipherRegistry | None = None,
+) -> None:
     raw_text = st.text_area(
         "Testo cifrato, stringa numerica o frase da analizzare",
         height=110,
         placeholder="Incolla qui cifrari, Morse, A1Z26 (es. 22-9-3-15) o versi...",
         key="ciphers_input",
+
     )
 
     if raw_text.strip():
@@ -101,6 +108,9 @@ def render_ciphers_tab() -> None:
                 f"Non esatto. Extra nel primo: `{''.join(extra_a) or 'nessuna'}` · "
                 f"Extra nel secondo: `{''.join(extra_b) or 'nessuna'}`."
             )
+    if registry is not None:
+        st.divider()
+        render_dynamic_ciphers_section(registry, router=router)
 
 def _render_substitution_section(raw_text: str) -> None:
     freqs = letter_frequencies(raw_text)
